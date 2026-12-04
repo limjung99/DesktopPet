@@ -12,12 +12,34 @@ const (
 	timerMaintenance = 2 // 최상위 유지 + 모니터 구성 재확인
 )
 
+var pets = make(map[uintptr]*pet)
+var petWindowClass *uint16
+
+func spawnPet(dpi float64, assets *petAssets, near *pet) *pet {
+	p := newPet(dpi, assets)
+	if near != nil {
+		p.placeNear(near)
+	}
+	p.hwnd = createPetWindow(p.W, p.H)
+	if p.hwnd == 0 {
+		p.free()
+		return nil
+	}
+	pets[p.hwnd] = p
+	p.render()
+	pShowWindow.Call(p.hwnd, SW_SHOWNOACTIVATE)
+	startTimers(p.hwnd)
+	return p
+}
+
 // 투명 배경, 항상 위, 작업표시줄에 안 보이고 포커스를 가져가지 않는 팝업 창
 func createPetWindow(w, h int) uintptr {
 	inst, _, _ := pGetModuleHandleW.Call(0)
-	cls := registerPetWindowClass(inst)
+	if petWindowClass == nil {
+		petWindowClass = registerPetWindowClass(inst)
+	}
 	const exStyle = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-	hwnd, _, _ := pCreateWindowExW.Call(exStyle, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(u16("Desktop Pet"))),
+	hwnd, _, _ := pCreateWindowExW.Call(exStyle, uintptr(unsafe.Pointer(petWindowClass)), uintptr(unsafe.Pointer(u16("Desktop Pet"))),
 		WS_POPUP, 0, 0, uintptr(w), uintptr(h), 0, 0, inst, 0)
 	return hwnd
 }
@@ -27,7 +49,7 @@ func registerPetWindowClass(inst uintptr) *uint16 {
 	cur, _, _ := pLoadCursorW.Call(0, IDC_HAND)
 	cls := u16("DesktopPetWnd")
 	wc := wndClassEx{Size: uint32(unsafe.Sizeof(wndClassEx{})), WndProc: syscall.NewCallback(wndProc),
-		Style: CS_DBLCLKS, Instance: inst, Cursor: cur, ClassName: cls}
+		Instance: inst, Cursor: cur, ClassName: cls}
 	pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	return cls
 }
@@ -45,45 +67,49 @@ func runMessageLoop() {
 		if int32(r) <= 0 {
 			break
 		}
-		if handleChatEnter(&m) || handleAPIKeyEnter(&m) {
-			continue
-		}
 		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 }
 
 func wndProc(hwnd, m, wp, lp uintptr) uintptr {
+	p := pets[hwnd]
+	if p == nil {
+		r, _, _ := pDefWindowProcW.Call(hwnd, m, wp, lp)
+		return r
+	}
 	switch m {
 	case WM_TIMER:
-		P.onTimer(wp)
+		p.onTimer(wp)
 		return 0
 	case WM_LBUTTONDOWN:
-		P.onDown()
-		return 0
-	case WM_LBUTTONDBLCLK:
-		P.openChat()
+		p.onDown()
 		return 0
 	case WM_MOUSEMOVE:
-		P.onMove()
+		p.onMove()
 		return 0
 	case WM_LBUTTONUP:
-		P.onUp()
+		p.onUp()
 		return 0
 	case WM_CAPTURECHANGED: // 드래그 중 캡처를 잃으면 놓은 것으로 처리
-		if P.pressing {
-			P.onUp()
+		if p.pressing {
+			p.onUp()
 		}
 		return 0
 	case WM_RBUTTONUP:
-		P.onMenu()
+		p.onMenu()
 		return 0
 	case WM_MOUSEACTIVATE:
 		return MA_NOACTIVATE
 	case WM_DISPLAYCHANGE, WM_SETTINGCHANGE:
-		P.refreshMonitors() // 기본 처리도 이어서 하도록 return 하지 않음
+		p.refreshMonitors() // 기본 처리도 이어서 하도록 return 하지 않음
 	case WM_DESTROY:
-		pPostQuitMessage.Call(0)
+		delete(pets, hwnd)
+		p.leaveEncounter()
+		p.free()
+		if len(pets) == 0 {
+			pPostQuitMessage.Call(0)
+		}
 		return 0
 	}
 	r, _, _ := pDefWindowProcW.Call(hwnd, m, wp, lp)
@@ -93,7 +119,7 @@ func wndProc(hwnd, m, wp, lp uintptr) uintptr {
 func (p *pet) onTimer(id uintptr) {
 	switch id {
 	case timerFrame:
-		p.update()
+		p.updateWithEncounters()
 		p.render()
 	case timerMaintenance:
 		p.keepOnTop()

@@ -30,7 +30,12 @@ var animFallbacks = map[string][]string{"idle": {"walk", "drag", "fall", "jump"}
 	"drag": {"fall", "idle"}, "fall": {"drag", "jump", "idle"}, "jump": {"fall", "idle"}}
 
 // 오른쪽/왼쪽을 보는 프레임 목록
-type anim struct{ right, left []*sprite }
+type anim struct{ right, left []animFrame }
+
+type animFrame struct {
+	sprite *sprite
+	head   image.Point
+}
 
 var frameNo = regexp.MustCompile(`_(\d+)\.png$`)
 
@@ -65,8 +70,9 @@ func loadAnim(fsys fs.FS, name string, scale float64) *anim {
 			continue
 		}
 		sp := fromImage(img, scale)
-		a.right = append(a.right, sp)
-		a.left = append(a.left, sp.mirror())
+		head := headAnchor(sp)
+		a.right = append(a.right, animFrame{sp, head})
+		a.left = append(a.left, animFrame{sp.mirror(), image.Pt(sp.w-1-head.X, head.Y)})
 	}
 	if len(a.right) == 0 {
 		return nil

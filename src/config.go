@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	cfgScale      = 1.0
+	cfgScale      = 1.4
 	cfgWalkSpeed  = 2.0
 	cfgTalkChance = 0.15
 )

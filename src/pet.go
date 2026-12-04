@@ -17,10 +17,20 @@ const (
 	bubbleSec = 2.5
 )
 
-type pet struct {
-	hwnd  uintptr
+type petAssets struct {
 	anims map[string]*anim
+	hat   *sprite
 	lines []string
+}
+
+func loadPetAssets(dpi float64) *petAssets {
+	scale := cfgScale * dpi
+	return &petAssets{anims: loadSprites(scale), hat: newBirthdayHat(scale), lines: loadLines()}
+}
+
+type pet struct {
+	*petAssets
+	hwnd uintptr
 
 	// 크기: sw×sh = 캐릭터, W×H = 창(말풍선 공간 포함), (ox,oy) = 창 안 캐릭터 위치
 	sw, sh, W, H, ox, oy int
@@ -44,18 +54,15 @@ type pet struct {
 	bubble      *sprite
 	bubbleUntil time.Time
 	font        uintptr
+
+	encounter   *petEncounter
+	nextMeeting time.Time
+	nextTug     bool
 }
 
-// 창 프로시저(wndProc)에서 접근하는 유일한 펫
-var P *pet
-
-// 펫 생성. 캐릭터 이미지를 하나도 찾지 못하면 nil
-func newPet(dpi float64) *pet {
-	p := &pet{dpi: dpi, lines: loadLines(), facing: 1, state: "idle", timer: fps * 2}
-	p.anims = loadSprites(cfgScale * dpi)
-	if p.anims["idle"] == nil {
-		return nil
-	}
+func newPet(dpi float64, assets *petAssets) *pet {
+	p := &pet{petAssets: assets, dpi: dpi, state: "idle", timer: fps * 2,
+		nextMeeting: time.Now().Add(time.Second)}
 	p.initLayout()
 	p.buf = newDIB(p.W, p.H)
 	p.font = createBubbleFont(dpi)
@@ -65,13 +72,19 @@ func newPet(dpi float64) *pet {
 	return p
 }
 
+func (p *pet) free() {
+	p.buf.free()
+	pDeleteObject.Call(p.font)
+}
+
 // 첫 idle 프레임 크기를 기준으로 창 크기와 캐릭터 위치를 정한다
 func (p *pet) initLayout() {
-	f := p.anims["idle"].right[0]
+	f := p.anims["idle"].right[0].sprite
 	p.sw, p.sh = f.w, f.h
 	p.W = max(p.sw, int(minW*p.dpi))
-	p.H = p.sh + int(bubbleH*p.dpi)
-	p.ox, p.oy = (p.W-p.sw)/2, int(bubbleH*p.dpi)
+	p.oy = int(bubbleH*p.dpi) + p.hat.h
+	p.ox = (p.W - p.sw) / 2
+	p.H = p.sh + p.oy
 }
 
 // 아무 모니터의 바닥 임의 위치에서 시작

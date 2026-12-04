@@ -10,8 +10,12 @@ import (
 
 func (p *pet) render() {
 	p.clearBuffer()
-	p.drawBubble()
-	blit(p.buf.pix, p.W, p.H, p.currentFrame(), p.ox, p.oy)
+	frame := p.currentFrame()
+	hatX := p.ox + frame.head.X - p.hat.w/2
+	hatY := p.oy + frame.head.Y - p.hat.h
+	p.drawBubble(min(p.oy, hatY))
+	blit(p.buf.pix, p.W, p.H, frame.sprite, p.ox, p.oy)
+	blit(p.buf.pix, p.W, p.H, p.hat, hatX, hatY)
 	p.present()
 }
 
@@ -24,7 +28,7 @@ func (p *pet) clearBuffer() {
 }
 
 // 지금 상태·방향·시간에 맞는 애니메이션 프레임
-func (p *pet) currentFrame() *sprite {
+func (p *pet) currentFrame() animFrame {
 	a := p.anims[p.state]
 	frames := a.right
 	if p.facing < 0 {
@@ -35,7 +39,7 @@ func (p *pet) currentFrame() *sprite {
 }
 
 // 말풍선(표시 시간이 지났으면 제거)을 캐릭터 위 가운데에 그린다
-func (p *pet) drawBubble() {
+func (p *pet) drawBubble(top int) {
 	if p.bubble == nil {
 		return
 	}
@@ -44,7 +48,7 @@ func (p *pet) drawBubble() {
 		return
 	}
 	bx := (p.W - p.bubble.w) / 2
-	by := p.oy - p.bubble.h - int(10*p.dpi)
+	by := top - p.bubble.h - int(10*p.dpi)
 	blit(p.buf.pix, p.W, p.H, p.bubble, bx, by)
 	p.drawTail(p.W/2, by+p.bubble.h-1)
 }
